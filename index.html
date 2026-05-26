@@ -1,0 +1,811 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>任务排期板</title>
+  <style>
+    :root {
+      --ink: #101828;
+      --muted: #667085;
+      --line: rgba(255, 255, 255, 0.58);
+      --panel: rgba(255, 255, 255, 0.72);
+      --shadow: 0 24px 68px rgba(44, 58, 80, 0.15);
+      --radius: 10px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 12% 12%, rgba(160, 211, 194, 0.42), transparent 30%),
+        radial-gradient(circle at 88% 10%, rgba(255, 209, 163, 0.32), transparent 26%),
+        radial-gradient(circle at 68% 90%, rgba(188, 204, 232, 0.34), transparent 32%),
+        linear-gradient(135deg, #eef8f0 0%, #f8f0df 48%, #edf3fb 100%);
+      background-attachment: fixed;
+    }
+
+    button, input {
+      font: inherit;
+    }
+
+    button {
+      border: 0;
+      cursor: pointer;
+    }
+
+    .app {
+      min-height: 100vh;
+      padding: 28px;
+      display: grid;
+      grid-template-columns: 330px minmax(0, 1fr);
+      gap: 24px;
+      align-items: start;
+    }
+
+    .sidebar {
+      min-height: calc(100vh - 56px);
+      padding: 18px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--panel);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .sidebar.over {
+      box-shadow: 0 24px 68px rgba(44, 58, 80, 0.15), inset 0 0 0 3px rgba(91, 142, 132, 0.16);
+    }
+
+    .composer {
+      display: grid;
+      gap: 12px;
+    }
+
+    .task-input, .name-input {
+      width: 100%;
+      height: 44px;
+      border-radius: var(--radius);
+      border: 1px solid rgba(16, 24, 40, 0.1);
+      background: rgba(255, 255, 255, 0.82);
+      color: var(--ink);
+      padding: 0 12px;
+      outline: 0;
+    }
+
+    .task-input:focus, .name-input:focus {
+      border-color: rgba(91, 142, 132, 0.74);
+      box-shadow: 0 0 0 4px rgba(91, 142, 132, 0.14);
+    }
+
+    .color-row {
+      display: flex;
+      gap: 11px;
+      align-items: center;
+    }
+
+    .color-choice {
+      width: 31px;
+      height: 31px;
+      border-radius: 50%;
+      background: var(--task-color);
+      box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.86), 0 8px 18px rgba(44, 58, 80, 0.1);
+      outline: 2px solid transparent;
+      outline-offset: 3px;
+    }
+
+    .color-choice.active {
+      outline-color: rgba(74, 88, 111, 0.72);
+    }
+
+    .task-list {
+      display: grid;
+      gap: 10px;
+      min-height: 48px;
+    }
+
+    .task-list.over, .dropzone.over {
+      background: rgba(255, 255, 255, 0.2);
+      border-radius: var(--radius);
+    }
+
+    .task, .placed-task {
+      border-radius: var(--radius);
+      border: 1px solid rgba(16, 24, 40, 0.07);
+      background: rgba(255, 255, 255, 0.82);
+      box-shadow: 0 10px 24px rgba(44, 58, 80, 0.08);
+      display: grid;
+      grid-template-columns: 12px minmax(0, 1fr) 30px;
+      align-items: stretch;
+      overflow: hidden;
+      cursor: grab;
+      user-select: none;
+    }
+
+    .task:active, .placed-task:active {
+      cursor: grabbing;
+    }
+
+    .task.dragging, .placed-task.dragging {
+      opacity: 0.48;
+    }
+
+    .task.completed, .placed-task.completed {
+      opacity: 0.72;
+    }
+
+    .task-strip {
+      background: var(--task-color);
+    }
+
+    .completed .task-strip {
+      opacity: 0.45;
+    }
+
+    .task-title {
+      min-width: 0;
+      min-height: 46px;
+      display: flex;
+      align-items: center;
+      padding: 8px 10px;
+      font-weight: 750;
+      overflow-wrap: anywhere;
+    }
+
+    .completed .task-title {
+      color: #a2aab8;
+      text-decoration: line-through;
+      text-decoration-thickness: 2px;
+    }
+
+    .task-title[contenteditable="true"]:focus {
+      outline: 0;
+      background: rgba(255, 255, 255, 0.68);
+    }
+
+    .remove {
+      width: 30px;
+      min-height: 46px;
+      background: rgba(255, 255, 255, 0.42);
+      color: var(--ink);
+      display: grid;
+      place-items: center;
+    }
+
+    .remove:hover {
+      background: rgba(255, 255, 255, 0.74);
+    }
+
+    .board {
+      min-width: 0;
+      display: grid;
+      gap: 16px;
+    }
+
+    .board-tools {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .add-column {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.72);
+      color: var(--ink);
+      box-shadow: 0 12px 30px rgba(44, 58, 80, 0.1);
+      border: 1px solid var(--line);
+      backdrop-filter: blur(16px);
+      font-size: 21px;
+    }
+
+    .columns {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(260px, 1fr));
+      gap: 16px;
+      align-items: start;
+    }
+
+    .masonry-lane {
+      min-height: 160px;
+      display: grid;
+      gap: 16px;
+      align-content: start;
+    }
+
+    .masonry-lane.over {
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .column {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.42);
+      box-shadow: 0 18px 46px rgba(44, 58, 80, 0.11);
+      backdrop-filter: blur(16px);
+      overflow: hidden;
+      min-height: 116px;
+      align-self: start;
+    }
+
+    .column.dragging {
+      opacity: 0.55;
+      transform: translateY(-2px);
+    }
+
+    .column-placeholder {
+      width: 100%;
+      min-height: 116px;
+      border: 2px dashed rgba(91, 142, 132, 0.46);
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.24);
+    }
+
+    .column-head {
+      display: grid;
+      grid-template-columns: 18px minmax(0, 1fr) 34px;
+      gap: 10px;
+      align-items: center;
+      padding: 14px;
+      background: rgba(255, 255, 255, 0.4);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.38);
+    }
+
+    .drag-handle {
+      color: rgba(16, 24, 40, 0.34);
+      cursor: grab;
+      user-select: none;
+      font-size: 18px;
+      line-height: 1;
+    }
+
+    .drag-handle:active {
+      cursor: grabbing;
+    }
+
+    .name-input {
+      height: 38px;
+      border: 0;
+      background: transparent;
+      padding: 0;
+      font-size: 19px;
+      font-weight: 900;
+    }
+
+    .dropzone {
+      min-height: 58px;
+      padding: 12px;
+      display: grid;
+      gap: 10px;
+      align-content: start;
+      transition: background 0.16s ease;
+    }
+
+    .placed-task {
+      background: rgba(255, 255, 255, 0.76);
+    }
+
+    .toast {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      color: #fff;
+      background: rgba(16, 24, 40, 0.92);
+      border-radius: 10px;
+      padding: 10px 12px;
+      box-shadow: var(--shadow);
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: 0.18s ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    @media (max-width: 900px) {
+      .app {
+        grid-template-columns: 1fr;
+        padding: 14px;
+      }
+
+      .sidebar {
+        min-height: auto;
+      }
+
+      .columns {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <aside class="sidebar">
+      <form class="composer" id="taskForm">
+        <input class="task-input" id="taskInput" maxlength="60" placeholder="输入任务，回车生成" autocomplete="off">
+        <div class="color-row" id="colorRow"></div>
+      </form>
+
+      <div class="task-list" id="taskList"></div>
+    </aside>
+
+    <section class="board">
+      <div class="board-tools">
+        <button class="add-column" id="addColumn" type="button" title="添加分区">+</button>
+      </div>
+      <div class="columns" id="columns"></div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const STORAGE_KEY = "simple-vertical-board-v4";
+    const colors = ["#f7b9ad", "#a9ddd3", "#f4d28d", "#c8d2e6"];
+    const BOARD_LANES = 3;
+
+    const freshState = () => ({
+      selectedColor: colors[0],
+      tasks: [],
+      columns: [
+        { id: crypto.randomUUID(), name: "08:00-11:00", lane: 0 },
+        { id: crypto.randomUUID(), name: "11:00-14:00", lane: 1 },
+        { id: crypto.randomUUID(), name: "14:00-17:00", lane: 2 }
+      ],
+      placed: []
+    });
+
+    let state = normalize(loadState());
+    let dragging = null;
+    let columnDragging = null;
+    let columnDropTarget = { lane: 0, beforeId: null };
+
+    const els = {
+      taskForm: document.querySelector("#taskForm"),
+      taskInput: document.querySelector("#taskInput"),
+      colorRow: document.querySelector("#colorRow"),
+      sidebar: document.querySelector(".sidebar"),
+      taskList: document.querySelector("#taskList"),
+      columns: document.querySelector("#columns"),
+      addColumn: document.querySelector("#addColumn"),
+      toast: document.querySelector("#toast")
+    };
+
+    init();
+
+    function init() {
+      els.taskForm.addEventListener("submit", addTask);
+      els.addColumn.addEventListener("click", addColumn);
+
+      els.sidebar.addEventListener("dragover", event => {
+        if (!dragging || dragging.type === "column") return;
+        event.preventDefault();
+        els.sidebar.classList.add("over");
+      });
+      els.sidebar.addEventListener("dragleave", event => {
+        if (!els.sidebar.contains(event.relatedTarget)) {
+          els.sidebar.classList.remove("over");
+        }
+      });
+      els.sidebar.addEventListener("drop", event => {
+        if (!dragging || dragging.type === "column") return;
+        event.preventDefault();
+        els.sidebar.classList.remove("over");
+        moveToPool(getInsertBeforeId(els.taskList, event.clientY, ".task"));
+      });
+
+      els.taskList.addEventListener("dragover", event => {
+        if (!dragging || dragging.type === "column") return;
+        event.preventDefault();
+        els.taskList.classList.add("over");
+      });
+      els.taskList.addEventListener("dragleave", () => els.taskList.classList.remove("over"));
+      els.taskList.addEventListener("drop", event => {
+        if (!dragging || dragging.type === "column") return;
+        event.preventDefault();
+        event.stopPropagation();
+        els.taskList.classList.remove("over");
+        moveToPool(getInsertBeforeId(els.taskList, event.clientY, ".task"));
+      });
+
+      document.addEventListener("pointerup", event => {
+        if (!columnDragging) return;
+        moveColumn(columnDragging.id, columnDropTarget.lane, columnDropTarget.beforeId);
+        columnDragging = null;
+        columnDropTarget = { lane: 0, beforeId: null };
+        document.querySelectorAll(".column.dragging").forEach(item => item.classList.remove("dragging"));
+        clearColumnPlaceholder();
+      });
+
+      document.addEventListener("pointermove", event => {
+        if (!columnDragging) return;
+        columnDropTarget = getColumnDropTarget(event.clientX, event.clientY);
+        placeColumnPlaceholder(columnDropTarget);
+      });
+
+      document.addEventListener("dragend", () => {
+        dragging = null;
+        document.querySelectorAll(".dragging").forEach(item => item.classList.remove("dragging"));
+        document.querySelectorAll(".over").forEach(item => item.classList.remove("over"));
+      });
+
+      render();
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : freshState();
+      } catch {
+        return freshState();
+      }
+    }
+
+    function normalize(data) {
+      const next = data && data.columns ? data : freshState();
+      next.selectedColor = next.selectedColor || colors[0];
+      next.tasks = (next.tasks || []).map(task => ({
+        ...task,
+        color: task.color || colors[0],
+        completed: Boolean(task.completed)
+      }));
+      next.placed = (next.placed || []).map(task => ({
+        ...task,
+        color: task.color || colors[0],
+        completed: Boolean(task.completed)
+      }));
+      next.columns = (next.columns || []).map((column, index) => ({
+        ...column,
+        lane: Number.isInteger(column.lane) ? column.lane : index % BOARD_LANES
+      }));
+      return next;
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function render() {
+      renderColors();
+      renderTasks();
+      renderColumns();
+      saveState();
+    }
+
+    function renderColors() {
+      els.colorRow.innerHTML = colors.map(color => `
+        <button class="color-choice ${state.selectedColor === color ? "active" : ""}" type="button" style="--task-color:${color}" data-color="${color}" aria-label="选择颜色"></button>
+      `).join("");
+
+      els.colorRow.querySelectorAll(".color-choice").forEach(button => {
+        button.addEventListener("click", () => {
+          state.selectedColor = button.dataset.color;
+          render();
+        });
+      });
+    }
+
+    function renderTasks() {
+      els.taskList.innerHTML = state.tasks.map(task => taskHtml(task, "task")).join("");
+
+      els.taskList.querySelectorAll(".task").forEach(taskEl => {
+        taskEl.addEventListener("dragstart", event => {
+          dragging = { type: "pool", id: taskEl.dataset.id };
+          taskEl.classList.add("dragging");
+          event.dataTransfer.setData("text/plain", taskEl.dataset.id);
+        });
+        bindTask(taskEl, state.tasks);
+      });
+    }
+
+    function renderColumns() {
+      els.columns.innerHTML = Array.from({ length: BOARD_LANES }, (_, lane) => `
+        <div class="masonry-lane" data-lane="${lane}">
+          ${state.columns.filter(column => column.lane === lane).map(columnHtml).join("")}
+        </div>
+      `).join("");
+
+      els.columns.querySelectorAll(".drag-handle").forEach(handle => {
+        handle.addEventListener("pointerdown", event => {
+          const columnEl = event.target.closest(".column");
+          columnDragging = { id: columnEl.dataset.columnId };
+          columnEl.classList.add("dragging");
+          event.preventDefault();
+        });
+      });
+
+      els.columns.querySelectorAll(".name-input").forEach(input => {
+        input.addEventListener("input", event => {
+          const columnId = event.target.closest(".column").dataset.columnId;
+          const column = state.columns.find(item => item.id === columnId);
+          column.name = event.target.value;
+          saveState();
+        });
+      });
+
+      els.columns.querySelectorAll(".column-head .remove").forEach(button => {
+        button.addEventListener("click", event => {
+          const columnId = event.target.closest(".column").dataset.columnId;
+          if (state.columns.length <= 1) {
+            showToast("至少保留一个分区");
+            return;
+          }
+          state.columns = state.columns.filter(item => item.id !== columnId);
+          state.placed = state.placed.filter(item => item.columnId !== columnId);
+          render();
+        });
+      });
+
+      els.columns.querySelectorAll(".dropzone").forEach(zone => {
+        zone.addEventListener("dragover", event => {
+          event.preventDefault();
+          zone.classList.add("over");
+        });
+        zone.addEventListener("dragleave", () => zone.classList.remove("over"));
+        zone.addEventListener("drop", event => {
+          event.preventDefault();
+          event.stopPropagation();
+          zone.classList.remove("over");
+          moveToColumn(zone.dataset.columnId, getInsertBeforeId(zone, event.clientY, ".placed-task"));
+        });
+      });
+
+      els.columns.querySelectorAll(".placed-task").forEach(taskEl => {
+        taskEl.addEventListener("dragstart", event => {
+          dragging = { type: "placed", id: taskEl.dataset.id };
+          taskEl.classList.add("dragging");
+          event.dataTransfer.setData("text/plain", taskEl.dataset.id);
+        });
+        bindTask(taskEl, state.placed);
+      });
+    }
+
+    function columnHtml(column) {
+      return `
+        <section class="column" data-column-id="${column.id}">
+          <div class="column-head">
+            <span class="drag-handle" title="拖动分区">⋮</span>
+            <input class="name-input" value="${escapeAttr(column.name)}" aria-label="分区名称">
+            <button class="remove" type="button" title="删除分区">×</button>
+          </div>
+          <div class="dropzone" data-column-id="${column.id}">
+            ${state.placed.filter(task => task.columnId === column.id).map(task => taskHtml(task, "placed-task")).join("")}
+          </div>
+        </section>
+      `;
+    }
+
+    function taskHtml(task, className) {
+      return `
+        <article class="${className} ${task.completed ? "completed" : ""}" draggable="true" data-id="${task.id}" style="--task-color:${task.color}">
+          <div class="task-strip"></div>
+          <div class="task-title" contenteditable="true" spellcheck="false">${escapeHtml(task.title)}</div>
+          <button class="remove" type="button" title="删除">×</button>
+        </article>
+      `;
+    }
+
+    function bindTask(taskEl, collection) {
+      const title = taskEl.querySelector(".task-title");
+
+      taskEl.addEventListener("dblclick", event => {
+        if (event.target.classList.contains("remove")) return;
+        const task = collection.find(item => item.id === taskEl.dataset.id);
+        task.completed = !task.completed;
+        render();
+      });
+
+      title.addEventListener("input", () => {
+        const task = collection.find(item => item.id === taskEl.dataset.id);
+        task.title = title.textContent.trim();
+        saveState();
+      });
+
+      title.addEventListener("keydown", event => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          title.blur();
+        }
+      });
+
+      taskEl.querySelector(".remove").addEventListener("click", event => {
+        event.stopPropagation();
+        const id = taskEl.dataset.id;
+        state.tasks = state.tasks.filter(item => item.id !== id);
+        state.placed = state.placed.filter(item => item.id !== id);
+        render();
+      });
+    }
+
+    function addTask(event) {
+      event.preventDefault();
+      const title = els.taskInput.value.trim();
+      if (!title) return;
+
+      state.tasks.unshift({
+        id: crypto.randomUUID(),
+        title,
+        color: state.selectedColor,
+        completed: false
+      });
+      els.taskInput.value = "";
+      render();
+    }
+
+    function addColumn() {
+      const laneCounts = Array.from({ length: BOARD_LANES }, (_, lane) => (
+        state.columns.filter(column => column.lane === lane).length
+      ));
+      const lane = laneCounts.indexOf(Math.min(...laneCounts));
+
+      state.columns.push({
+        id: crypto.randomUUID(),
+        name: "新分区",
+        lane
+      });
+      render();
+    }
+
+    function moveToColumn(columnId, beforeId) {
+      if (!dragging) return;
+
+      let task;
+      if (dragging.type === "pool") {
+        task = state.tasks.find(item => item.id === dragging.id);
+        state.tasks = state.tasks.filter(item => item.id !== dragging.id);
+      } else {
+        task = state.placed.find(item => item.id === dragging.id);
+        state.placed = state.placed.filter(item => item.id !== dragging.id);
+      }
+      if (!task) return;
+
+      task.columnId = columnId;
+      insertPlaced(task, beforeId, columnId);
+      render();
+    }
+
+    function moveToPool(beforeId) {
+      if (!dragging) return;
+
+      let task;
+      if (dragging.type === "pool") {
+        task = state.tasks.find(item => item.id === dragging.id);
+        state.tasks = state.tasks.filter(item => item.id !== dragging.id);
+      } else {
+        task = state.placed.find(item => item.id === dragging.id);
+        state.placed = state.placed.filter(item => item.id !== dragging.id);
+        delete task.columnId;
+      }
+      if (!task) return;
+
+      const insertAt = beforeId ? state.tasks.findIndex(item => item.id === beforeId) : state.tasks.length;
+      state.tasks.splice(insertAt >= 0 ? insertAt : state.tasks.length, 0, task);
+      render();
+    }
+
+    function moveColumn(columnId, lane, beforeId) {
+      const column = state.columns.find(item => item.id === columnId);
+      if (!column || beforeId === columnId) return;
+
+      state.columns = state.columns.filter(item => item.id !== columnId);
+      column.lane = lane;
+
+      let insertAt;
+      if (beforeId) {
+        insertAt = state.columns.findIndex(item => item.id === beforeId);
+      } else {
+        insertAt = state.columns.reduce((lastIndex, item, index) => (
+          item.lane === lane ? index : lastIndex
+        ), -1) + 1;
+      }
+      state.columns.splice(insertAt >= 0 ? insertAt : state.columns.length, 0, column);
+      render();
+    }
+
+    function insertPlaced(task, beforeId, columnId) {
+      if (beforeId) {
+        const index = state.placed.findIndex(item => item.id === beforeId);
+        state.placed.splice(index >= 0 ? index : state.placed.length, 0, task);
+        return;
+      }
+
+      const lastInColumn = state.placed.reduce((lastIndex, item, index) => (
+        item.columnId === columnId ? index : lastIndex
+      ), -1);
+      state.placed.splice(lastInColumn + 1, 0, task);
+    }
+
+    function getInsertBeforeId(container, y, selector) {
+      const items = [...container.querySelectorAll(`${selector}:not(.dragging)`)];
+      let closest = { offset: Number.NEGATIVE_INFINITY, id: null };
+
+      items.forEach(item => {
+        const box = item.getBoundingClientRect();
+        const offset = y - box.top - box.height / 2;
+        if (offset < 0 && offset > closest.offset) {
+          closest = { offset, id: item.dataset.id };
+        }
+      });
+
+      return closest.id;
+    }
+
+    function getColumnDropTarget(x, y) {
+      const lanes = [...els.columns.querySelectorAll(".masonry-lane")];
+      let targetLane = lanes[0];
+      let nearestDistance = Number.POSITIVE_INFINITY;
+
+      lanes.forEach(lane => {
+        const box = lane.getBoundingClientRect();
+        const centerX = box.left + box.width / 2;
+        const distance = Math.abs(x - centerX);
+        if (distance < nearestDistance) {
+          nearestDistance = distance;
+          targetLane = lane;
+        }
+      });
+
+      const beforeId = getInsertBeforeId(targetLane, y, ".column");
+      return {
+        lane: Number(targetLane.dataset.lane),
+        beforeId
+      };
+    }
+
+    function placeColumnPlaceholder(target) {
+      clearColumnPlaceholder();
+      const placeholder = document.createElement("div");
+      placeholder.className = "column-placeholder";
+
+      const lane = els.columns.querySelector(`[data-lane="${target.lane}"]`);
+      lane?.classList.add("over");
+
+      if (target.beforeId) {
+        const beforeEl = els.columns.querySelector(`[data-column-id="${target.beforeId}"]`);
+        beforeEl?.before(placeholder);
+      } else {
+        lane?.append(placeholder);
+      }
+    }
+
+    function clearColumnPlaceholder() {
+      els.columns.querySelectorAll(".column-placeholder").forEach(item => item.remove());
+      els.columns.querySelectorAll(".masonry-lane.over").forEach(item => item.classList.remove("over"));
+    }
+
+    function showToast(message) {
+      els.toast.textContent = message;
+      els.toast.classList.add("show");
+      clearTimeout(showToast.timer);
+      showToast.timer = setTimeout(() => els.toast.classList.remove("show"), 1500);
+    }
+
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    function escapeAttr(value) {
+      return escapeHtml(value);
+    }
+  </script>
+</body>
+</html>
